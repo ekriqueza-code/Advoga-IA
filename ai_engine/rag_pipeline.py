@@ -1,22 +1,15 @@
 from typing import List, Optional, Dict, Any
 import numpy as np
+from sklearn.feature_extraction.text import HashingVectorizer
 from sqlalchemy.orm import Session
 from config.settings import get_settings
 from database.models import DocumentChunk, Document, Case, User, UserRole
 
 settings = get_settings()
-_embedding_model = None
-
-def get_embedding_model():
-    global _embedding_model
-    if _embedding_model is None:
-        from sentence_transformers import SentenceTransformer
-        _embedding_model = SentenceTransformer(settings.EMBEDDING_MODEL)
-    return _embedding_model
+_hash_vectorizer = HashingVectorizer(n_features=settings.EMBEDDING_DIM, alternate_sign=False, norm="l2")
 
 def embed_texts(texts: List[str]) -> List[List[float]]:
-    model = get_embedding_model()
-    vectors = model.encode(texts, normalize_embeddings=True)
+    vectors = _hash_vectorizer.transform(texts).toarray()
     return [v.tolist() for v in vectors]
 
 def chunk_page_text(text: str, chunk_size: int = 800, overlap: int = 150) -> List[str]:
@@ -57,7 +50,7 @@ def retrieve_relevant_chunks(
     scored_results = []
 
     for chunk, doc, case in rows:
-        if not chunk.embedding:
+        if chunk.embedding is None:
             continue
         doc_vec = np.array(chunk.embedding, dtype=np.float32)
         score = float(np.dot(query_vec, doc_vec))
@@ -77,7 +70,7 @@ def retrieve_relevant_chunks(
 
 def generate_rag_answer(question: str, contexts: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Sintetiza resposta exclusivamente a partir dos documentos recuperados, com citação de fontes."""
-    if not contexts or contexts[0]["score"] < 0.25:
+    if not contexts or contexts[0]["score"] < 0.08:
         return {
             "answer": (
                 "⚠️ **Evidência documental insuficiente:** Não localizei trechos nos documentos "
