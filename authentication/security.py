@@ -6,7 +6,7 @@ from cryptography.fernet import Fernet
 from config.settings import get_settings
 
 settings = get_settings()
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+pwd_context = CryptContext(schemes=["pbkdf2_sha256", "bcrypt"], deprecated="auto")
 cipher_suite = Fernet(settings.ENCRYPTION_KEY.encode())
 
 def hash_password(password: str) -> str:
