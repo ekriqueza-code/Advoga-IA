@@ -1,0 +1,151 @@
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
+from sqlalchemy.orm import Session
+from config.settings import get_settings
+from database.connection import get_db
+from database.models import (
+    Document, DocumentChunk, Case, User, UserRole,
+    DeadlineTask, ItemType, ItemStatus
+)
+from authentication.audit import log_action
+from api.dependencies import get_current_user, require_roles
+from document_processing.extractor import (
+    compute_file_hash, extract_document_content,
+    extract_legal_entities, generate_extractive_summary
+)
+from ai_engine.rag_pipeline import chunk_page_text, embed_texts
+
+router = APIRouter(prefix="/documents", tags=["Documentos & Análise IA"])
+settings = get_settings()
+
+@router.get("/")
+def list_documents(
+    case_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    q = db.query(Document).filter(Document.tenant_id == current_user.tenant_id)
+    if case_id:
+        q = q.filter(Document.case_id == case_id)
+    if current_user.role not in [UserRole.ADMIN, UserRole.SENIOR_LAWYER]:
+        q = q.filter(Document.is_confidential == False)
+    docs = q.order_by(Document.created_at.desc()).all()
+    return [
+        {
+            "id": d.id,
+            "case_id": d.case_id,
+            "filename": d.filename,
+            "doc_type": d.doc_type,
+            "version": d.version,
+            "is_confidential": d.is_confidential,
+            "ai_summary": d.ai_summary,
+            "extracted_entities": d.extracted_entities,
+            "created_at": d.created_at
+        }
+        for d in docs
+    ]
+
+@router.post("/upload")
+async def upload_document(
+    case_id: int = Form(...),
+    doc_type: str = Form("Petição"),
+    is_confidential: bool = Form(False),
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.SENIOR_LAWYER, UserRole.LAWYER]))
+):
+    case = db.query(Case).filter(Case.id == case_id, Case.tenant_id == current_user.tenant_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail="Processo não encontrado.")
+
+    ext = Path(file.filename).suffix.lower()
+    if ext not in [".pdf", ".docx", ".txt"]:
+        raise HTTPException(status_code=400, detail="Apenas arquivos PDF, DOCX ou TXT são permitidos.")
+
+    content_bytes = await file.read()
+    file_hash = compute_file_hash(content_bytes)
+
+    existing_versions = db.query(Document).filter(
+        Document.case_id == case_id,
+        Document.filename == file.filename
+    ).count()
+    version = existing_versions + 1
+
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    safe_name = f"tenant{current_user.tenant_id}_case{case_id}_v{version}_{file.filename}"
+    storage_path = os.path.join(settings.UPLOAD_DIR, safe_name)
+
+    with open(storage_path, "wb") as f:
+        f.write(content_bytes)
+
+    pages = extract_document_content(storage_path)
+    if not pages:
+        raise HTTPException(status_code=422, detail="Não foi possível extrair texto legível do arquivo.")
+
+    full_text = "\n\n".join([p[1] for p in pages])
+    entities = extract_legal_entities(full_text)
+    summary = generate_extractive_summary(full_text)
+
+    doc = Document(
+        tenant_id=current_user.tenant_id,
+        case_id=case_id,
+        uploaded_by=current_user.id,
+        filename=file.filename,
+        storage_path=storage_path,
+        file_hash=file_hash,
+        doc_type=doc_type,
+        version=version,
+        is_confidential=is_confidential or case.is_confidential,
+        raw_text=full_text,
+        ai_summary=summary,
+        extracted_entities=entities
+    )
+    db.add(doc)
+    db.flush()
+
+    all_chunks_meta = []
+    for page_num, page_text in pages:
+        for c_idx, c_text in enumerate(chunk_page_text(page_text)):
+            all_chunks_meta.append((page_num, c_idx, c_text))
+
+    embeddings = embed_texts([item[2] for item in all_chunks_meta])
+    for (page_num, c_idx, c_text), emb in zip(all_chunks_meta, embeddings):
+        db.add(DocumentChunk(
+            tenant_id=current_user.tenant_id,
+            document_id=doc.id,
+            case_id=case_id,
+            page_number=page_num,
+            chunk_index=c_idx,
+            content=c_text,
+            embedding=emb
+        ))
+
+    if entities.get("datas_identificadas"):
+        db.add(DeadlineTask(
+            tenant_id=current_user.tenant_id,
+            case_id=case_id,
+            assigned_to=case.responsible_id,
+            title=f"[IA] Conferir datas extraídas de {file.filename}",
+            description=f"Datas detectadas no documento: {', '.join(entities['datas_identificadas'][:5])}. Validação humana obrigatória.",
+            item_type=ItemType.DEADLINE,
+            due_date=datetime.now(timezone.utc),
+            status=ItemStatus.PENDING_VALIDATION,
+            ai_suggested=True
+        ))
+
+    db.commit()
+    db.refresh(doc)
+
+    log_action(db, current_user.tenant_id, "UPLOAD_AND_INDEX_DOC", "DOCUMENT", current_user.id, str(doc.id))
+    return {
+        "id": doc.id,
+        "filename": doc.filename,
+        "version": doc.version,
+        "pages_processed": len(pages),
+        "chunks_indexed": len(all_chunks_meta),
+        "ai_summary": doc.ai_summary,
+        "extracted_entities": doc.extracted_entities
+    }
