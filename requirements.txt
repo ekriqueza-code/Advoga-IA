@@ -1,36 +1,24 @@
-# API & Web
 fastapi
 uvicorn[standard]
 streamlit
 python-multipart
 pydantic
 pydantic-settings
-
-# Banco de Dados & Vetores
+email-validator
 sqlalchemy
+psycopg2-binary
 pgvector
-
-# Segurança & LGPD
 passlib[bcrypt]
 bcrypt
 python-jose[cryptography]
 cryptography
-
-# Processamento Documental & OCR
 pymupdf
 python-docx
-pytesseract
 Pillow
-
-# IA, NLP, Data Science & ML
 openai
-sentence-transformers
 pandas
 numpy
 scikit-learn
 plotly
 Faker
-
-# Testes
-pytest
-httpx
+requests
