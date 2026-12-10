@@ -2,7 +2,7 @@ import requests
 import pandas as pd
 import streamlit as st
 
-API_URL = "https://onrender.com"
+API_URL = "https://advoga-ia-api-31am.onrender.com"
 
 def render_extra_pages(menu: str, headers: dict):
     if menu == "Processos":
