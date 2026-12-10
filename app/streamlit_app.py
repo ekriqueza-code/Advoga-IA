@@ -20,6 +20,7 @@ st.markdown("""
     .stButton > button { background-color: #0F2537; color: #FFFFFF; border-radius: 6px; border: none; font-weight: 600; }
     div[data-testid="stMetric"] { background-color: #FFFFFF; padding: 16px; border-radius: 8px; border-left: 4px solid #0F2537; }
     .resumo-card { background-color: #FFFFFF; padding: 20px; border-radius: 10px; border-left: 5px solid #0F2537; box-shadow: 0 2px 6px rgba(0,0,0,0.06); margin-bottom: 16px; }
+    .badge-plano { background-color: #1E4363; padding: 10px 12px; border-radius: 6px; border-left: 4px solid #F59E0B; font-size: 13px; margin-top: 6px; color: #FFFFFF; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -164,9 +165,10 @@ with st.sidebar:
     st.markdown(f"**Usuário:** {st.session_state.user_name}")
     st.markdown(f"**Perfil:** `{st.session_state.user_role}`")
     if is_admin:
-        st.success("👑 Plano: Administrador Vitalício")
+        st.markdown('<div class="badge-plano">👑 <b>Plano:</b> Administrador Vitalício</div>', unsafe_allow_html=True)
     else:
-        st.warning(f"⏳ Teste Grátis: **{dias_restantes} dia(s)**")
+        st.markdown(f'<div class="badge-plano">⏳ <b>Teste Grátis:</b> {dias_restantes} dia(s) restante(s)</div>', unsafe_allow_html=True)
+        st.markdown("<br>", unsafe_allow_html=True)
         st.link_button("🚀 Assinar Plano", "https://wa.me", use_container_width=True)
     st.divider()
     menu = st.radio("Navegação", [
@@ -180,9 +182,3 @@ with st.sidebar:
 
 if menu == "Dashboard Executivo":
     st.title("📊 Dashboard Executivo — Advoga IA")
-    resp = requests.get(f"{API_URL}/analytics/dashboard", headers=auth_headers())
-    if resp.status_code == 200:
-        data = resp.json()
-        kpis = data["kpis"]
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Total de Processos", kpis["total_processos"], f"{kpis['processos_ativos']} ativos")
