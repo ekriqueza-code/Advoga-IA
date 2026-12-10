@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from config.settings import get_settings
 from database.connection import get_db
 from database.models import (
-    Document, DocumentChunk, Case, User, UserRole,
+    Document, DocumentChunk, Case, Client, User, UserRole,
     DeadlineTask, ItemType, ItemStatus
 )
 from authentication.audit import log_action
@@ -46,6 +46,41 @@ def extract_spreadsheet_content(file_path: str, ext: str):
         pages.append((idx, "\n".join(lines)))
     return pages
 
+def get_or_create_default_case(db: Session, current_user: User) -> Case:
+    default_case = db.query(Case).filter(
+        Case.tenant_id == current_user.tenant_id,
+        Case.case_number == "ANALISE-DIRETA-IA"
+    ).first()
+    if default_case:
+        return default_case
+
+    client = db.query(Client).filter(Client.tenant_id == current_user.tenant_id).first()
+    if not client:
+        client = Client(
+            tenant_id=current_user.tenant_id,
+            name="Análises Diretas IA",
+            person_type="PJ",
+            tax_id="00.000.000/0001-00",
+            contact="sistema@advogaia.com"
+        )
+        db.add(client)
+        db.flush()
+
+    default_case = Case(
+        tenant_id=current_user.tenant_id,
+        client_id=client.id,
+        responsible_id=current_user.id,
+        case_number="ANALISE-DIRETA-IA",
+        title="Análises Avulsas de Documentos e Planilhas",
+        category="Geral",
+        court="Análise IA",
+        claim_value=0.0,
+        is_confidential=False
+    )
+    db.add(default_case)
+    db.flush()
+    return default_case
+
 @router.get("/")
 def list_documents(
     case_id: Optional[int] = None,
@@ -75,16 +110,19 @@ def list_documents(
 
 @router.post("/upload")
 async def upload_document(
-    case_id: int = Form(...),
-    doc_type: str = Form("Petição"),
+    case_id: int = Form(0),
+    doc_type: str = Form("Documento / Planilha"),
     is_confidential: bool = Form(False),
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles([UserRole.ADMIN, UserRole.SENIOR_LAWYER, UserRole.LAWYER]))
 ):
-    case = db.query(Case).filter(Case.id == case_id, Case.tenant_id == current_user.tenant_id).first()
-    if not case:
-        raise HTTPException(status_code=404, detail="Processo não encontrado.")
+    if case_id and case_id > 0:
+        case = db.query(Case).filter(Case.id == case_id, Case.tenant_id == current_user.tenant_id).first()
+        if not case:
+            raise HTTPException(status_code=404, detail="Processo não encontrado.")
+    else:
+        case = get_or_create_default_case(db, current_user)
 
     ext = Path(file.filename).suffix.lower()
     allowed_exts = [".pdf", ".docx", ".txt", ".xlsx", ".xls", ".csv"]
@@ -95,13 +133,13 @@ async def upload_document(
     file_hash = compute_file_hash(content_bytes)
 
     existing_versions = db.query(Document).filter(
-        Document.case_id == case_id,
+        Document.case_id == case.id,
         Document.filename == file.filename
     ).count()
     version = existing_versions + 1
 
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    safe_name = f"tenant{current_user.tenant_id}_case{case_id}_v{version}_{file.filename}"
+    safe_name = f"tenant{current_user.tenant_id}_case{case.id}_v{version}_{file.filename}"
     storage_path = os.path.join(settings.UPLOAD_DIR, safe_name)
 
     with open(storage_path, "wb") as f:
@@ -121,7 +159,7 @@ async def upload_document(
 
     doc = Document(
         tenant_id=current_user.tenant_id,
-        case_id=case_id,
+        case_id=case.id,
         uploaded_by=current_user.id,
         filename=file.filename,
         storage_path=storage_path,
@@ -146,7 +184,7 @@ async def upload_document(
         db.add(DocumentChunk(
             tenant_id=current_user.tenant_id,
             document_id=doc.id,
-            case_id=case_id,
+            case_id=case.id,
             page_number=page_num,
             chunk_index=c_idx,
             content=c_text,
@@ -156,7 +194,7 @@ async def upload_document(
     if entities.get("datas_identificadas"):
         db.add(DeadlineTask(
             tenant_id=current_user.tenant_id,
-            case_id=case_id,
+            case_id=case.id,
             assigned_to=case.responsible_id,
             title=f"[IA] Conferir datas extraídas de {file.filename}",
             description=f"Datas detectadas no arquivo: {', '.join(entities['datas_identificadas'][:5])}. Validação humana obrigatória.",
