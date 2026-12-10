@@ -2,7 +2,7 @@ import requests
 import pandas as pd
 import streamlit as st
 
-API_URL = "http://127.0.0.1:8000"
+API_URL = "https://onrender.com"
 
 def render_extra_pages(menu: str, headers: dict):
     if menu == "Processos":
