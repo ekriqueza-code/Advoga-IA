@@ -6,7 +6,7 @@ pydantic
 pydantic-settings
 email-validator
 sqlalchemy
-psycopg2-binary
+psycopg2[binary]
 pgvector
 passlib[bcrypt]
 bcrypt
