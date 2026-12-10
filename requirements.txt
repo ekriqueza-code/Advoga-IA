@@ -20,5 +20,7 @@ pandas
 numpy
 scikit-learn
 plotly
+openpyxl
+xlrd
 Faker
 requests
