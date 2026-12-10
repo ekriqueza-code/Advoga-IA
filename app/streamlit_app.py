@@ -8,7 +8,7 @@ import streamlit as st
 from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
 from app.pages_extra import render_extra_pages
 
-API_URL = "https://advoga-ia-api-31am.onrender.com"
+API_URL = "https://onrender.com"
 st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
 
 st.markdown("""
@@ -23,7 +23,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Inicialização de estados de sessão
 if "token" not in st.session_state:
     st.session_state.token = None
     st.session_state.user_name = ""
@@ -44,7 +43,6 @@ def auth_headers():
     return {"Authorization": f"Bearer {st.session_state.token}"}
 
 def formatar_resumo_executivo(res: dict):
-    """Transforma o resumo bruto e as entidades extraídas da API em um relatório executivo limpo."""
     filename = res.get("filename", "Documento")
     chunks = res.get("chunks_indexed", 0)
     raw_summary = res.get("ai_summary", "").strip()
@@ -54,7 +52,6 @@ def formatar_resumo_executivo(res: dict):
     valores = entities.get("monetary_values") or entities.get("valores") or []
     leis = entities.get("legal_articles") or entities.get("leis") or []
 
-    # Limpa excesso de texto bruto caso o backend retorne as linhas inteiras
     linhas_limpas = [l.strip() for l in raw_summary.splitlines() if l.strip()]
     sintese = "\n".join(linhas_limpas[:6])
     if len(sintese) > 650:
@@ -68,9 +65,9 @@ def formatar_resumo_executivo(res: dict):
     """, unsafe_allow_html=True)
 
     c1, c2, c3 = st.columns(3)
-    c1.info(f"📅 **Datas / Prazos Detectados:**\n\n" + (", ".join(map(str, datas[:5])) if datas else "Nenhuma data crítica isolada"))
-    c2.success(f"💰 **Valores Identificados:**\n\n" + (", ".join(map(str, valores[:5])) if valores else "Nenhum valor monetário isolado"))
-    c3.warning(f"⚖️ **Fundamentos / Referências:**\n\n" + (", ".join(map(str, leis[:5])) if leis else "Análise geral documental"))
+    c1.info("📅 **Datas / Prazos Detectados:**\n\n" + (", ".join(map(str, datas[:5])) if datas else "Nenhuma data crítica isolada"))
+    c2.success("💰 **Valores Identificados:**\n\n" + (", ".join(map(str, valores[:5])) if valores else "Nenhum valor monetário isolado"))
+    c3.warning("⚖️ **Fundamentos / Referências:**\n\n" + (", ".join(map(str, leis[:5])) if leis else "Análise geral documental"))
 
     st.markdown("#### 🔍 Síntese Analítica")
     st.markdown(sintese if sintese else "Documento processado com sucesso. Utilize o **Assistente Jurídico IA** para perguntas específicas.")
@@ -122,7 +119,6 @@ if not st.session_state.token:
                         st.warning("Preencha nome, e-mail e senha para liberar seu acesso.")
                     else:
                         try:
-                            # Tenta registrar na API se o endpoint existir
                             reg = requests.post(
                                 f"{API_URL}/auth/register",
                                 json={"name": nome_demo, "email": email_demo, "password": senha_demo, "oab_number": oab_demo},
@@ -138,7 +134,6 @@ if not st.session_state.token:
                                 st.session_state.validade_acesso = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
                                 st.rerun()
                             else:
-                                # Fallback automático usando conta demo autenticada caso /auth/register ainda não esteja no Render
                                 demo_login = requests.post(f"{API_URL}/auth/login", data={"username": "erick@advogaia.com", "password": "erick123"}, timeout=20)
                                 if demo_login.status_code == 200:
                                     d = demo_login.json()
@@ -174,3 +169,19 @@ if not is_admin:
                 col_a.link_button("💳 Assinar Plano Profissional", "https://wa.me", use_container_width=True)
                 if col_b.button("Sair da Conta", use_container_width=True):
                     st.session_state.token = None
+                    st.rerun()
+                st.stop()
+        except Exception:
+            pass
+
+# ==========================================
+# BARRA LATERAL
+# ==========================================
+with st.sidebar:
+    st.markdown("## ⚖️ Advoga IA")
+    st.markdown(f"**Usuário:** {st.session_state.user_name}")
+    st.markdown(f"**Perfil:** `{st.session_state.user_role}`")
+
+    if is_admin:
+        st.success("👑 Plano: Administrador Vitalício")
+    else:
