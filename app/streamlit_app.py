@@ -184,4 +184,4 @@ with st.sidebar:
 
     if is_admin:
         st.success("👑 Plano: Administrador Vitalício")
-    else:
+    
