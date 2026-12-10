@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config.settings import get_settings
 from database.connection import init_db, SessionLocal
 from database.models import Tenant, User, UserRole
-from authentication.security import get_password_hash
+from authentication.security import hash_password
 from api.routers import auth, clients, cases, deadlines, documents, ai_chat, analytics
 
 settings = get_settings()
@@ -27,7 +27,6 @@ def on_startup():
     init_db()
     db = SessionLocal()
     try:
-        # Cria o escritório padrão se não existir
         tenant = db.query(Tenant).first()
         if not tenant:
             tenant = Tenant(name="Advoga IA", cnpj="00.000.000/0001-00")
@@ -35,7 +34,6 @@ def on_startup():
             db.commit()
             db.refresh(tenant)
 
-        # Cria o seu usuário administrador se não existir
         meu_email = "erick@advogaia.com"
         user = db.query(User).filter(User.email == meu_email).first()
         if not user:
@@ -43,7 +41,7 @@ def on_startup():
                 tenant_id=tenant.id,
                 name="Erick",
                 email=meu_email,
-                password_hash=get_password_hash("erick123"),
+                password_hash=hash_password("erick123"),
                 role=UserRole.ADMIN if hasattr(UserRole, "ADMIN") else list(UserRole)[0],
                 is_active=True
             )
