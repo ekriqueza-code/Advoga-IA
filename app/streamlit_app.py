@@ -7,7 +7,7 @@ import streamlit as st
 from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
 from app.pages_extra import render_extra_pages
 
-API_URL = "https://advoga-ia-api-31am.onrender.com"
+API_URL = "https://advoga-ia-api-31am.onrender.com'
 st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
 
 st.markdown("""
@@ -86,11 +86,11 @@ if menu == "Dashboard Executivo":
 elif menu == "Assistente Jurídico IA":
     st.title("🤖 Assistente Jurídico Interno (Advoga IA)")
     cases = requests.get(f"{API_URL}/cases/", headers=auth_headers()).json()
-    opts = {"Todos os Processos Autorizados": None}
+    opts = {"Todos os Documentos e Planilhas": None}
     for c in cases:
         opts[f"{c['case_number']} — {c['title']}"] = c["id"]
     sel_id = opts[st.selectbox("Escopo da Pesquisa:", list(opts.keys()))]
-    question = st.chat_input("Pergunte sobre os documentos e planilhas do escritório...")
+    question = st.chat_input("Pergunte sobre os PDFs e planilhas anexados...")
     if question:
         st.chat_message("user").markdown(question)
         with st.spinner("Consultando base vetorial e gerando resposta..."):
@@ -104,49 +104,49 @@ elif menu == "Assistente Jurídico IA":
                         st.markdown(f"- **{s['filename']}** (Pág./Aba **{s['page_number']}** | Similaridade: `{int(s['similarity_score']*100)}%`)")
 
 elif menu == "Documentos & Análise IA":
-    st.title("📄 Gestão e Análise Inteligente de Documentos e Planilhas")
-    cases = requests.get(f"{API_URL}/cases/", headers=auth_headers()).json()
-    cmap = {f"{c['case_number']} — {c['title']}": c["id"] for c in cases}
+    st.title("📄 Análise Inteligente de PDF e Planilhas")
+    cases_resp = requests.get(f"{API_URL}/cases/", headers=auth_headers())
+    cases = cases_resp.json() if cases_resp.status_code == 200 else []
+    cmap = {"Análise Direta (Sem vínculo)": 0}
+    for c in cases:
+        cmap[f"{c['case_number']} — {c['title']}"] = c["id"]
 
-    with st.expander("⬆️ Upload de Peça ou Planilha (PDF, DOCX, TXT, XLSX, XLS, CSV)", expanded=True):
-        if cmap:
-            c1, c2, c3 = st.columns([2, 1, 1])
-            sel = c1.selectbox("Processo", list(cmap.keys()))
-            dtype = c2.selectbox("Tipo de Arquivo", [
-                "Petição Inicial", "Contestação", "Sentença", "Contrato",
-                "Procuração", "Recurso", "Planilha de Processos", "Planilha de Cálculos"
-            ])
-            conf = c3.checkbox("Sigiloso")
-            up = st.file_uploader("Selecione o arquivo (PDF, Word, Excel ou CSV)", type=["pdf", "docx", "txt", "xlsx", "xls", "csv"])
+    with st.expander("⬆️ Anexar PDF ou Planilha para Análise da IA", expanded=True):
+        c1, c2, c3 = st.columns([2, 1, 1])
+        sel = c1.selectbox("Vincular a (Opcional)", list(cmap.keys()))
+        dtype = c2.selectbox("Tipo de Arquivo", [
+            "Planilha de Processos", "Planilha de Cálculos", "Petição Inicial",
+            "Contestação", "Sentença", "Contrato", "Procuração", "Recurso"
+        ])
+        conf = c3.checkbox("Sigiloso")
+        up = st.file_uploader("Arraste ou selecione seu PDF ou Planilha (XLSX, XLS, CSV, DOCX, TXT)", type=["pdf", "xlsx", "xls", "csv", "docx", "txt"])
 
-            if up is not None and up.name.lower().endswith((".xlsx", ".xls", ".csv")):
-                try:
-                    df_preview = pd.read_csv(up, sep=None, engine="python") if up.name.lower().endswith(".csv") else pd.read_excel(up)
-                    up.seek(0)
-                    st.caption(f"Pré-visualização da planilha ({len(df_preview)} linhas):")
-                    st.dataframe(df_preview.head(10), use_container_width=True, hide_index=True)
-                except Exception as e:
-                    st.warning(f"Não foi possível exibir prévia: {e}")
+        if up is not None and up.name.lower().endswith((".xlsx", ".xls", ".csv")):
+            try:
+                df_preview = pd.read_csv(up, sep=None, engine="python") if up.name.lower().endswith(".csv") else pd.read_excel(up)
+                up.seek(0)
+                st.caption(f"Pré-visualização da planilha ({len(df_preview)} linhas):")
+                st.dataframe(df_preview.head(10), use_container_width=True, hide_index=True)
+            except Exception as e:
+                st.warning(f"Não foi possível exibir prévia: {e}")
 
-            if st.button("Processar e Indexar") and up:
-                with st.spinner("Extraindo dados e indexando no banco vetorial..."):
-                    r = requests.post(
-                        f"{API_URL}/documents/upload",
-                        files={"file": (up.name, up.getvalue())},
-                        data={"case_id": cmap[sel], "doc_type": dtype, "is_confidential": str(conf).lower()},
-                        headers=auth_headers()
-                    )
-                if r.status_code == 200:
-                    res = r.json()
-                    st.success(f"Indexado com sucesso: {res['filename']} ({res['chunks_indexed']} trechos analisados)")
-                    st.markdown(f"**Resumo IA:** {res['ai_summary']}")
-                    st.json(res["extracted_entities"])
-                else:
-                    st.error(f"Erro ao processar arquivo: {r.text}")
-        else:
-            st.warning("Cadastre um cliente na aba 'Clientes (LGPD)' e um processo na aba 'Processos' antes de anexar documentos ou planilhas.")
+        if st.button("Analisar com IA") and up:
+            with st.spinner("Extraindo dados e gerando análise inteligente..."):
+                r = requests.post(
+                    f"{API_URL}/documents/upload",
+                    files={"file": (up.name, up.getvalue())},
+                    data={"case_id": cmap[sel], "doc_type": dtype, "is_confidential": str(conf).lower()},
+                    headers=auth_headers()
+                )
+            if r.status_code == 200:
+                res = r.json()
+                st.success(f"Arquivo analisado com sucesso: {res['filename']} ({res['chunks_indexed']} trechos processados)")
+                st.markdown(f"**Resumo da IA:** {res['ai_summary']}")
+                st.json(res["extracted_entities"])
+            else:
+                st.error(f"Erro ao processar arquivo: {r.text}")
 
-    st.subheader("📚 Documentos e Planilhas Indexados")
+    st.subheader("📚 Arquivos Analisados")
     docs_resp = requests.get(f"{API_URL}/documents/", headers=auth_headers())
     if docs_resp.status_code == 200 and docs_resp.json():
         df_docs = pd.DataFrame(docs_resp.json())[["id", "filename", "doc_type", "version", "is_confidential", "ai_summary"]]
