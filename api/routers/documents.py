@@ -11,6 +11,7 @@ from database.models import (
     Document, DocumentChunk, Case, Client, User, UserRole,
     DeadlineTask, ItemType, ItemStatus
 )
+from authentication.security import encrypt_sensitive_data
 from authentication.audit import log_action
 from api.dependencies import get_current_user, require_roles
 from document_processing.extractor import (
@@ -60,8 +61,8 @@ def get_or_create_default_case(db: Session, current_user: User) -> Case:
             tenant_id=current_user.tenant_id,
             name="Análises Diretas IA",
             person_type="PJ",
-            tax_id="00.000.000/0001-00",
-            contact="sistema@advogaia.com"
+            encrypted_tax_id=encrypt_sensitive_data("00.000.000/0001-00"),
+            encrypted_contact=encrypt_sensitive_data("sistema@advogaia.com")
         )
         db.add(client)
         db.flush()
