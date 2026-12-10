@@ -2,6 +2,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+import pandas as pd
 from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 from sqlalchemy.orm import Session
 from config.settings import get_settings
@@ -20,6 +21,30 @@ from ai_engine.rag_pipeline import chunk_page_text, embed_texts
 
 router = APIRouter(prefix="/documents", tags=["Documentos & Análise IA"])
 settings = get_settings()
+
+def extract_spreadsheet_content(file_path: str, ext: str):
+    pages = []
+    if ext == ".csv":
+        try:
+            df = pd.read_csv(file_path, sep=None, engine="python")
+        except Exception:
+            df = pd.read_csv(file_path, encoding="latin1", sep=None, engine="python")
+        sheets = {"Planilha CSV": df}
+    else:
+        sheets = pd.read_excel(file_path, sheet_name=None)
+
+    for idx, (sheet_name, df) in enumerate(sheets.items(), start=1):
+        df = df.dropna(how="all")
+        if df.empty:
+            continue
+        lines = [f"Aba/Planilha: {sheet_name} | Total de registros: {len(df)}"]
+        lines.append("Colunas: " + ", ".join([str(c) for c in df.columns]))
+        for row_idx, row in df.iterrows():
+            row_items = [f"{col}: {val}" for col, val in row.items() if pd.notna(val) and str(val).strip() != ""]
+            if row_items:
+                lines.append(f"Linha {row_idx + 1}: " + " | ".join(row_items))
+        pages.append((idx, "\n".join(lines)))
+    return pages
 
 @router.get("/")
 def list_documents(
@@ -62,8 +87,9 @@ async def upload_document(
         raise HTTPException(status_code=404, detail="Processo não encontrado.")
 
     ext = Path(file.filename).suffix.lower()
-    if ext not in [".pdf", ".docx", ".txt"]:
-        raise HTTPException(status_code=400, detail="Apenas arquivos PDF, DOCX ou TXT são permitidos.")
+    allowed_exts = [".pdf", ".docx", ".txt", ".xlsx", ".xls", ".csv"]
+    if ext not in allowed_exts:
+        raise HTTPException(status_code=400, detail="Apenas arquivos PDF, DOCX, TXT, XLSX, XLS ou CSV são permitidos.")
 
     content_bytes = await file.read()
     file_hash = compute_file_hash(content_bytes)
@@ -81,9 +107,13 @@ async def upload_document(
     with open(storage_path, "wb") as f:
         f.write(content_bytes)
 
-    pages = extract_document_content(storage_path)
+    if ext in [".xlsx", ".xls", ".csv"]:
+        pages = extract_spreadsheet_content(storage_path, ext)
+    else:
+        pages = extract_document_content(storage_path)
+
     if not pages:
-        raise HTTPException(status_code=422, detail="Não foi possível extrair texto legível do arquivo.")
+        raise HTTPException(status_code=422, detail="Não foi possível extrair texto ou dados legíveis do arquivo.")
 
     full_text = "\n\n".join([p[1] for p in pages])
     entities = extract_legal_entities(full_text)
@@ -129,7 +159,7 @@ async def upload_document(
             case_id=case_id,
             assigned_to=case.responsible_id,
             title=f"[IA] Conferir datas extraídas de {file.filename}",
-            description=f"Datas detectadas no documento: {', '.join(entities['datas_identificadas'][:5])}. Validação humana obrigatória.",
+            description=f"Datas detectadas no arquivo: {', '.join(entities['datas_identificadas'][:5])}. Validação humana obrigatória.",
             item_type=ItemType.DEADLINE,
             due_date=datetime.now(timezone.utc),
             status=ItemStatus.PENDING_VALIDATION,
