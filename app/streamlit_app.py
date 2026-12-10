@@ -7,7 +7,7 @@ import streamlit as st
 from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
 from app.pages_extra import render_extra_pages
 
-API_URL = "http://127.0.0.1:8000"
+API_URL = "https://onrender.com"
 st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
 
 st.markdown("""
