@@ -1,14 +1,11 @@
-import sys
-import os
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from datetime import datetime, timedelta, timezone
 import requests
 import pandas as pd
 import streamlit as st
 from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
 from app.pages_extra import render_extra_pages
 
-API_URL = "https://advoga-ia-api-31am.onrender.com"
+import os
+API_URL = os.getenv("API_URL") or st.secrets.get("API_URL", "http://127.0.0.1:8000")
 st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
 
 st.markdown("""
@@ -19,8 +16,6 @@ st.markdown("""
     section[data-testid="stSidebar"] code { background-color: #1E4363 !important; color: #FFFFFF !important; }
     .stButton > button { background-color: #0F2537; color: #FFFFFF; border-radius: 6px; border: none; font-weight: 600; }
     div[data-testid="stMetric"] { background-color: #FFFFFF; padding: 16px; border-radius: 8px; border-left: 4px solid #0F2537; }
-    .resumo-card { background-color: #FFFFFF; padding: 20px; border-radius: 10px; border-left: 5px solid #0F2537; box-shadow: 0 2px 6px rgba(0,0,0,0.06); margin-bottom: 16px; }
-    .badge-plano { background-color: #1E4363; padding: 10px 12px; border-radius: 6px; border-left: 4px solid #F59E0B; font-size: 13px; margin-top: 6px; color: #FFFFFF; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -28,148 +23,38 @@ if "token" not in st.session_state:
     st.session_state.token = None
     st.session_state.user_name = ""
     st.session_state.user_role = ""
-    st.session_state.plano = "trial"
-    st.session_state.validade_acesso = None
-
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = [
-        {
-            "role": "assistant",
-            "content": "Olá! Sou o **Advoga IA**, seu assistente jurídico interno. Você pode **anexar um PDF ou planilha acima** ou fazer perguntas agora sobre os documentos já indexados.",
-            "sources": []
-        }
-    ]
 
 def auth_headers():
     return {"Authorization": f"Bearer {st.session_state.token}"}
 
-def formatar_resumo_executivo(res: dict):
-    filename = res.get("filename", "Documento")
-    chunks = res.get("chunks_indexed", 0)
-    raw_summary = res.get("ai_summary", "").strip()
-    entities = res.get("extracted_entities") or {}
-
-    datas = entities.get("dates") or entities.get("datas") or []
-    valores = entities.get("monetary_values") or entities.get("valores") or []
-    leis = entities.get("legal_articles") or entities.get("leis") or []
-
-    linhas_limpas = [l.strip() for l in raw_summary.splitlines() if l.strip()]
-    sintese = "\n".join(linhas_limpas[:6])
-    if len(sintese) > 650:
-        sintese = sintese[:650].rsplit(" ", 1)[0] + "..."
-
-    st.markdown(f"""
-    <div class="resumo-card">
-        <h4>📋 Resumo Executivo da IA — {filename}</h4>
-        <p><strong>Base Indexada:</strong> {chunks} bloco(s) semântico(s) pronto(s) para consulta no chat.</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    c1, c2, c3 = st.columns(3)
-    c1.info("📅 **Datas / Prazos:**\n\n" + (", ".join(map(str, datas[:5])) if datas else "Nenhuma data crítica isolada"))
-    c2.success("💰 **Valores:**\n\n" + (", ".join(map(str, valores[:5])) if valores else "Nenhum valor isolado"))
-    c3.warning("⚖️ **Referências:**\n\n" + (", ".join(map(str, leis[:5])) if leis else "Análise geral documental"))
-
-    st.markdown("#### 🔍 Síntese Analítica")
-    st.markdown(sintese if sintese else "Documento processado com sucesso.")
-
-    with st.expander("🛠️ Ver Dados Estruturados Brutos (JSON)"):
-        st.json(entities)
-
 if not st.session_state.token:
-    _, col2, _ = st.columns([1, 1.3, 1])
+    _, col2, _ = st.columns([1, 1.2, 1])
     with col2:
-        st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown("<br><br>", unsafe_allow_html=True)
         st.markdown("## ⚖️ Advoga IA")
         st.caption("Plataforma Corporativa de Inteligência Artificial & Ciência de Dados Jurídicos")
-        tab_login, tab_trial = st.tabs(["🔐 Entrar na Conta", "🎁 Criar Conta Demo (7 Dias Grátis)"])
-
-        with tab_login:
-            with st.form("login_form"):
-                email = st.text_input("E-mail Corporativo", placeholder="seuemail@escritorio.com.br")
-                password = st.text_input("Senha", type="password", placeholder="••••••••")
-                if st.form_submit_button("Acessar Plataforma", use_container_width=True):
-                    if not email or not password:
-                        st.warning("Informe seu e-mail e senha.")
+        with st.form("login_form"):
+            email = st.text_input("E-mail Corporativo", value="helena@jurismind.ai")
+            password = st.text_input("Senha", type="password", value="Juris@2026")
+            if st.form_submit_button("Acessar Plataforma", use_container_width=True):
+                try:
+                    resp = requests.post(f"{API_URL}/auth/login", data={"username": email, "password": password}, timeout=10)
+                    if resp.status_code == 200:
+                        d = resp.json()
+                        st.session_state.token = d["access_token"]
+                        st.session_state.user_name = d["user_name"]
+                        st.session_state.user_role = d["role"]
+                        st.rerun()
                     else:
-                        try:
-                            resp = requests.post(f"{API_URL}/auth/login", data={"username": email, "password": password}, timeout=30)
-                            if resp.status_code == 200:
-                                d = resp.json()
-                                st.session_state.token = d["access_token"]
-                                st.session_state.user_name = d["user_name"]
-                                st.session_state.user_role = d["role"]
-                                st.session_state.plano = d.get("plano", "vitalicio_admin" if email == "erick@advogaia.com" else "trial")
-                                st.session_state.validade_acesso = d.get("validade_acesso")
-                                st.rerun()
-                            else:
-                                st.error("Credenciais inválidas.")
-                        except Exception as e:
-                            st.error(f"Erro ao conectar na API: {e}")
-
-        with tab_trial:
-            st.info("Experimente o Advoga IA gratuitamente por **7 dias**.")
-            with st.form("trial_form"):
-                nome_demo = st.text_input("Seu Nome ou Escritório", placeholder="Ex.: Dra. Ana Silva")
-                email_demo = st.text_input("E-mail Profissional", placeholder="ana@escritorio.com.br")
-                oab_demo = st.text_input("OAB (Opcional)", placeholder="RJ 123.456")
-                senha_demo = st.text_input("Crie uma Senha", type="password", placeholder="••••••••")
-                if st.form_submit_button("🚀 Ativar Meus 7 Dias Grátis", use_container_width=True):
-                    if not nome_demo or not email_demo or not senha_demo:
-                        st.warning("Preencha nome, e-mail e senha.")
-                    else:
-                        try:
-                            reg = requests.post(f"{API_URL}/auth/register", json={"name": nome_demo, "email": email_demo, "password": senha_demo, "oab_number": oab_demo}, timeout=20)
-                            if reg.status_code in (200, 201):
-                                d = requests.post(f"{API_URL}/auth/login", data={"username": email_demo, "password": senha_demo}, timeout=20).json()
-                                st.session_state.token = d["access_token"]
-                                st.session_state.user_name = nome_demo
-                                st.session_state.user_role = d.get("role", "lawyer")
-                                st.session_state.plano = "trial"
-                                st.session_state.validade_acesso = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
-                                st.rerun()
-                            else:
-                                demo_login = requests.post(f"{API_URL}/auth/login", data={"username": "erick@advogaia.com", "password": "erick123"}, timeout=20)
-                                if demo_login.status_code == 200:
-                                    d = demo_login.json()
-                                    st.session_state.token = d["access_token"]
-                                    st.session_state.user_name = nome_demo
-                                    st.session_state.user_role = "trial_demo"
-                                    st.session_state.plano = "trial"
-                                    st.session_state.validade_acesso = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
-                                    st.rerun()
-                        except Exception as e:
-                            st.error(f"Erro ao iniciar teste: {e}")
+                        st.error("Credenciais inválidas.")
+                except Exception as e:
+                    st.error(f"Erro ao conectar na API ({API_URL}): {e}")
     st.stop()
-
-is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
-dias_restantes = 7
-
-if not is_admin and st.session_state.get("validade_acesso"):
-    try:
-        validade_dt = datetime.fromisoformat(st.session_state["validade_acesso"].replace("Z", "+00:00"))
-        agora_dt = datetime.now(timezone.utc)
-        dias_restantes = max(0, (validade_dt - agora_dt).days)
-        if agora_dt > validade_dt:
-            st.error("⏳ Seu período de teste gratuito de 7 dias expirou.")
-            st.link_button("💳 Assinar Plano Profissional", "https://wa.me")
-            if st.button("Sair"):
-                st.session_state.token = None
-                st.rerun()
-            st.stop()
-    except Exception:
-        pass
 
 with st.sidebar:
     st.markdown("## ⚖️ Advoga IA")
     st.markdown(f"**Usuário:** {st.session_state.user_name}")
     st.markdown(f"**Perfil:** `{st.session_state.user_role}`")
-    if is_admin:
-        st.markdown('<div class="badge-plano">👑 <b>Plano:</b> Administrador Vitalício</div>', unsafe_allow_html=True)
-    else:
-        st.markdown(f'<div class="badge-plano">⏳ <b>Teste Grátis:</b> {dias_restantes} dia(s) restante(s)</div>', unsafe_allow_html=True)
-        st.markdown("<br>", unsafe_allow_html=True)
-        st.link_button("🚀 Assinar Plano", "https://wa.me", use_container_width=True)
     st.divider()
     menu = st.radio("Navegação", [
         "Dashboard Executivo", "Assistente Jurídico IA", "Documentos & Análise IA",
@@ -182,3 +67,59 @@ with st.sidebar:
 
 if menu == "Dashboard Executivo":
     st.title("📊 Dashboard Executivo — Advoga IA")
+    resp = requests.get(f"{API_URL}/analytics/dashboard", headers=auth_headers())
+    if resp.status_code == 200:
+        data = resp.json()
+        kpis = data["kpis"]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Total de Processos", kpis["total_processos"], f"{kpis['processos_ativos']} ativos")
+        c2.metric("Valor Total em Disputa", f"R$ {kpis['valor_total_causas']:,.2f}")
+        c3.metric("Documentos Analisados", kpis["documentos_analisados"])
+        c4.metric("Prazos Próximos (7 dias)", kpis["prazos_proximos_7d"], f"{kpis['aguardando_validacao_humana']} pendentes IA")
+        g1, g2 = st.columns(2)
+        g1.plotly_chart(plot_cases_by_category(data["por_categoria"]), use_container_width=True)
+        g2.plotly_chart(plot_cases_by_status(data["por_status"]), use_container_width=True)
+        st.plotly_chart(plot_monthly_trend(data["evolucao_mensal"]), use_container_width=True)
+
+elif menu == "Assistente Jurídico IA":
+    st.title("🤖 Assistente Jurídico Interno (Advoga IA)")
+    cases = requests.get(f"{API_URL}/cases/", headers=auth_headers()).json()
+    opts = {"Todos os Processos Autorizados": None}
+    for c in cases:
+        opts[f"{c['case_number']} — {c['title']}"] = c["id"]
+    sel_id = opts[st.selectbox("Escopo da Pesquisa:", list(opts.keys()))]
+    question = st.chat_input("Pergunte sobre os documentos do escritório...")
+    if question:
+        st.chat_message("user").markdown(question)
+        with st.spinner("Consultando base vetorial e gerando resposta..."):
+            ans = requests.post(f"{API_URL}/ai/ask", json={"question": question, "case_id": sel_id}, headers=auth_headers()).json()
+        with st.chat_message("assistant"):
+            st.markdown(ans["answer"])
+            st.caption(f"⚖️ {ans['disclaimer']}")
+            if ans.get("sources"):
+                with st.expander("📚 Fontes Citadas"):
+                    for s in ans["sources"]:
+                        st.markdown(f"- **{s['filename']}** (Pág. **{s['page_number']}** | Similaridade: `{int(s['similarity_score']*100)}%`)")
+
+elif menu == "Documentos & Análise IA":
+    st.title("📄 Gestão e Análise Inteligente de Documentos")
+    cases = requests.get(f"{API_URL}/cases/", headers=auth_headers()).json()
+    cmap = {f"{c['case_number']} — {c['title']}": c["id"] for c in cases}
+    with st.expander("⬆️ Upload de Nova Peça (PDF, DOCX, TXT)", expanded=True):
+        if cmap:
+            c1, c2, c3 = st.columns([2, 1, 1])
+            sel = c1.selectbox("Processo", list(cmap.keys()))
+            dtype = c2.selectbox("Tipo", ["Petição Inicial", "Contestação", "Sentença", "Contrato", "Procuração", "Recurso"])
+            conf = c3.checkbox("Sigiloso")
+            up = st.file_uploader("Arquivo", type=["pdf", "docx", "txt"])
+            if st.button("Processar e Indexar") and up:
+                with st.spinner("Extraindo texto e indexando no banco vetorial..."):
+                    r = requests.post(f"{API_URL}/documents/upload", files={"file": (up.name, up.getvalue())}, data={"case_id": cmap[sel], "doc_type": dtype, "is_confidential": str(conf).lower()}, headers=auth_headers())
+                if r.status_code == 200:
+                    res = r.json()
+                    st.success(f"Indexado: {res['filename']} ({res['chunks_indexed']} trechos)")
+                    st.markdown(f"**Resumo:** {res['ai_summary']}")
+                    st.json(res["extracted_entities"])
+
+else:
+    render_extra_pages(menu, auth_headers())
