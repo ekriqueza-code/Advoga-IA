@@ -1,156 +1,113 @@
-import sys
-import os
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import requests
 import pandas as pd
 import streamlit as st
-from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
-from app.pages_extra import render_extra_pages
 
-API_URL = "https://onrender.com"
-st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
+API_URL = "https://advoga-ia-api-31am.onrender.com"
 
-st.markdown("""
-<style>
-    .stApp { background-color: #F4F6F9; }
-    section[data-testid="stSidebar"] { background-color: #0F2537; color: #FFFFFF; }
-    section[data-testid="stSidebar"] * { color: #FFFFFF !important; }
-    section[data-testid="stSidebar"] code { background-color: #1E4363 !important; color: #FFFFFF !important; }
-    .stButton > button { background-color: #0F2537; color: #FFFFFF; border-radius: 6px; border: none; font-weight: 600; }
-    div[data-testid="stMetric"] { background-color: #FFFFFF; padding: 16px; border-radius: 8px; border-left: 4px solid #0F2537; }
-</style>
-""", unsafe_allow_html=True)
+def render_extra_pages(menu: str, headers: dict):
+    if menu == "Processos":
+        st.title("📁 Gestão de Processos")
 
-if "token" not in st.session_state:
-    st.session_state.token = None
-    st.session_state.user_name = ""
-    st.session_state.user_role = ""
+        with st.expander("➕ Cadastrar Novo Processo"):
+            clients_resp = requests.get(f"{API_URL}/clients/", headers=headers)
+            clients_list = clients_resp.json() if clients_resp.status_code == 200 else []
+            client_map = {f"{c['name']} ({c['person_type']})": c["id"] for c in clients_list}
 
-def auth_headers():
-    return {"Authorization": f"Bearer {st.session_state.token}"}
+            if client_map:
+                with st.form("new_case_form"):
+                    c1, c2 = st.columns(2)
+                    sel_client = c1.selectbox("Cliente", list(client_map.keys()))
+                    case_num = c2.text_input("Número do Processo (CNJ)", placeholder="0001234-56.2026.8.19.0001")
+                    title = st.text_input("Título / Ação", placeholder="Ação de Indenização por Danos Morais")
+                    c3, c4, c5 = st.columns(3)
+                    category = c3.selectbox("Categoria", ["Cível", "Trabalhista", "Tributário", "Empresarial", "Consumidor"])
+                    court = c4.text_input("Vara / Tribunal", placeholder="TJRJ - 4ª Vara Cível")
+                    claim_val = c5.number_input("Valor da Causa (R$)", min_value=0.0, step=1000.0)
+                    is_conf = st.checkbox("Processo Sigiloso (Restrito a Admin/Sênior)")
+                    desc = st.text_area("Resumo / Observações Iniciais")
 
-if not st.session_state.token:
-    _, col2, _ = st.columns([1, 1.2, 1])
-    with col2:
-        st.markdown("<br><br>", unsafe_allow_html=True)
-        st.markdown("## ⚖️ Advoga IA")
-        st.caption("Plataforma Corporativa de Inteligência Artificial & Ciência de Dados Jurídicos")
-        with st.form("login_form"):
-            email = st.text_input("E-mail Corporativo", value="erick@advogaia.com")
-            password = st.text_input("Senha", type="password", value="erick123")
-            if st.form_submit_button("Acessar Plataforma", use_container_width=True):
-                try:
-                    resp = requests.post(f"{API_URL}/auth/login", data={"username": email, "password": password}, timeout=30)
-                    if resp.status_code == 200:
-                        d = resp.json()
-                        st.session_state.token = d["access_token"]
-                        st.session_state.user_name = d["user_name"]
-                        st.session_state.user_role = d["role"]
-                        st.rerun()
-                    else:
-                        st.error("Credenciais inválidas.")
-                except Exception as e:
-                    st.error(f"Erro ao conectar na API ({API_URL}): {e}")
-    st.stop()
-
-with st.sidebar:
-    st.markdown("## ⚖️ Advoga IA")
-    st.markdown(f"**Usuário:** {st.session_state.user_name}")
-    st.markdown(f"**Perfil:** `{st.session_state.user_role}`")
-    st.divider()
-    menu = st.radio("Navegação", [
-        "Dashboard Executivo", "Assistente Jurídico IA", "Documentos & Análise IA",
-        "Processos", "Clientes", "Prazos & Tarefas", "Relatórios & ML"
-    ])
-    st.divider()
-    if st.button("Sair do Sistema", use_container_width=True):
-        st.session_state.token = None
-        st.rerun()
-
-if menu == "Dashboard Executivo":
-    st.title("📊 Dashboard Executivo — Advoga IA")
-    resp = requests.get(f"{API_URL}/analytics/dashboard", headers=auth_headers())
-    if resp.status_code == 200:
-        data = resp.json()
-        kpis = data["kpis"]
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Total de Processos", kpis["total_processos"], f"{kpis['processos_ativos']} ativos")
-        c2.metric("Valor Total em Disputa", f"R$ {kpis['valor_total_causas']:,.2f}")
-        c3.metric("Documentos Analisados", kpis["documentos_analisados"])
-        c4.metric("Prazos Próximos (7 dias)", kpis["prazos_proximos_7d"], f"{kpis['aguardando_validacao_humana']} pendentes IA")
-        g1, g2 = st.columns(2)
-        g1.plotly_chart(plot_cases_by_category(data["por_categoria"]), use_container_width=True)
-        g2.plotly_chart(plot_cases_by_status(data["por_status"]), use_container_width=True)
-        st.plotly_chart(plot_monthly_trend(data["evolucao_mensal"]), use_container_width=True)
-
-elif menu == "Assistente Jurídico IA":
-    st.title("🤖 Assistente Jurídico Interno (Advoga IA)")
-    cases = requests.get(f"{API_URL}/cases/", headers=auth_headers()).json()
-    opts = {"Todos os Documentos e Planilhas": None}
-    for c in cases:
-        opts[f"{c['case_number']} — {c['title']}"] = c["id"]
-    sel_id = opts[st.selectbox("Escopo da Pesquisa:", list(opts.keys()))]
-    question = st.chat_input("Pergunte sobre os PDFs e planilhas anexados...")
-    if question:
-        st.chat_message("user").markdown(question)
-        with st.spinner("Consultando base vetorial e gerando resposta..."):
-            ans = requests.post(f"{API_URL}/ai/ask", json={"question": question, "case_id": sel_id}, headers=auth_headers()).json()
-        with st.chat_message("assistant"):
-            st.markdown(ans["answer"])
-            st.caption(f"⚖️ {ans['disclaimer']}")
-            if ans.get("sources"):
-                with st.expander("📚 Fontes Citadas"):
-                    for s in ans["sources"]:
-                        st.markdown(f"- **{s['filename']}** (Pág./Aba **{s['page_number']}** | Similaridade: `{int(s['similarity_score']*100)}%`)")
-
-elif menu == "Documentos & Análise IA":
-    st.title("📄 Análise Inteligente de PDF e Planilhas")
-    cases_resp = requests.get(f"{API_URL}/cases/", headers=auth_headers())
-    cases = cases_resp.json() if cases_resp.status_code == 200 else []
-    cmap = {"Análise Direta (Sem vínculo)": 0}
-    for c in cases:
-        cmap[f"{c['case_number']} — {c['title']}"] = c["id"]
-
-    with st.expander("⬆️ Anexar PDF ou Planilha para Análise da IA", expanded=True):
-        c1, c2, c3 = st.columns([2, 1, 1])
-        sel = c1.selectbox("Vincular a (Opcional)", list(cmap.keys()))
-        dtype = c2.selectbox("Tipo de Arquivo", [
-            "Planilha de Processos", "Planilha de Cálculos", "Petição Inicial",
-            "Contestação", "Sentença", "Contrato", "Procuração", "Recurso"
-        ])
-        conf = c3.checkbox("Sigiloso")
-        up = st.file_uploader("Arraste ou selecione seu PDF ou Planilha (XLSX, XLS, CSV, DOCX, TXT)", type=["pdf", "xlsx", "xls", "csv", "docx", "txt"])
-
-        if up is not None and up.name.lower().endswith((".xlsx", ".xls", ".csv")):
-            try:
-                df_preview = pd.read_csv(up, sep=None, engine="python") if up.name.lower().endswith(".csv") else pd.read_excel(up)
-                up.seek(0)
-                st.caption(f"Pré-visualização da planilha ({len(df_preview)} linhas):")
-                st.dataframe(df_preview.head(10), use_container_width=True, hide_index=True)
-            except Exception as e:
-                st.warning(f"Não foi possível exibir prévia: {e}")
-
-        if st.button("Analisar com IA") and up:
-            with st.spinner("Extraindo dados e gerando análise inteligente..."):
-                r = requests.post(
-                    f"{API_URL}/documents/upload",
-                    files={"file": (up.name, up.getvalue())},
-                    data={"case_id": cmap[sel], "doc_type": dtype, "is_confidential": str(conf).lower()},
-                    headers=auth_headers()
-                )
-            if r.status_code == 200:
-                res = r.json()
-                st.success(f"Arquivo analisado com sucesso: {res['filename']} ({res['chunks_indexed']} trechos processados)")
-                st.markdown(f"**Resumo da IA:** {res['ai_summary']}")
-                st.json(res["extracted_entities"])
+                    if st.form_submit_button("Salvar Processo") and case_num and title:
+                        me = requests.get(f"{API_URL}/auth/me", headers=headers).json()
+                        payload = {
+                            "client_id": client_map[sel_client],
+                            "responsible_id": me["id"],
+                            "case_number": case_num,
+                            "title": title,
+                            "category": category,
+                            "court": court,
+                            "claim_value": claim_val,
+                            "is_confidential": is_conf,
+                            "description": desc
+                        }
+                        r = requests.post(f"{API_URL}/cases/", json=payload, headers=headers)
+                        if r.status_code == 200:
+                            st.success("Processo cadastrado com sucesso!")
+                            st.rerun()
+                        else:
+                            st.error(f"Erro ao cadastrar: {r.text}")
             else:
-                st.error(f"Erro ao processar arquivo: {r.text}")
+                st.warning("Cadastre um cliente primeiro na aba 'Clientes'.")
 
-    st.subheader("📚 Arquivos Analisados")
-    docs_resp = requests.get(f"{API_URL}/documents/", headers=auth_headers())
-    if docs_resp.status_code == 200 and docs_resp.json():
-        df_docs = pd.DataFrame(docs_resp.json())[["id", "filename", "doc_type", "version", "is_confidential", "ai_summary"]]
-        st.dataframe(df_docs, use_container_width=True, hide_index=True)
+        resp = requests.get(f"{API_URL}/cases/", headers=headers)
+        if resp.status_code == 200:
+            df = pd.DataFrame(resp.json())
+            if not df.empty:
+                st.dataframe(df[["case_number", "title", "category", "court", "claim_value", "status", "is_confidential"]], use_container_width=True, hide_index=True)
 
-else:
-    render_extra_pages(menu, auth_headers())
+    elif menu == "Clientes":
+        st.title("👤 Cadastro de Clientes")
+        with st.expander("➕ Cadastrar Novo Cliente"):
+            with st.form("new_client_form"):
+                c_name = st.text_input("Nome ou Razão Social")
+                c_type = st.selectbox("Tipo", ["PF", "PJ"])
+                c_tax = st.text_input("CPF ou CNPJ")
+                c_contact = st.text_input("E-mail ou Telefone")
+                c_notes = st.text_area("Observações")
+                if st.form_submit_button("Salvar Cliente") and c_name and c_tax:
+                    payload = {"name": c_name, "person_type": c_type, "tax_id": c_tax, "contact": c_contact, "notes": c_notes}
+                    r = requests.post(f"{API_URL}/clients/", json=payload, headers=headers)
+                    if r.status_code == 200:
+                        st.success("Cliente cadastrado com sucesso!")
+                        st.rerun()
+        resp = requests.get(f"{API_URL}/clients/", headers=headers)
+        if resp.status_code == 200:
+            st.dataframe(pd.DataFrame(resp.json()), use_container_width=True, hide_index=True)
+
+    elif menu == "Prazos & Tarefas":
+        st.title("⏳ Gestão de Prazos e Tarefas")
+        resp = requests.get(f"{API_URL}/deadlines/", headers=headers)
+        if resp.status_code == 200:
+            for item in resp.json():
+                col1, col2, col3 = st.columns([3, 1.5, 1])
+                badge = "🤖 Sugerido pela IA" if item["ai_suggested"] else "👤 Manual"
+                col1.markdown(f"**{item['title']}**  \n{badge} | Vencimento: `{item['due_date'][:10]}`")
+                col2.markdown(f"Status: **{item['status']}**")
+                if item["status"] == "Aguardando Validação Humana":
+                    if col3.button("✅ Validar", key=f"val_{item['id']}"):
+                        v = requests.patch(f"{API_URL}/deadlines/{item['id']}/validate", headers=headers)
+                        if v.status_code == 200:
+                            st.rerun()
+                st.divider()
+
+    elif menu == "Relatórios & ML":
+        st.title("🧠 Machine Learning & Ciência de Dados Jurídica")
+        col1, col2 = st.columns(2)
+        with col1:
+            st.subheader("🏷️ Classificador Automático de Peças")
+            txt = st.text_area("Trecho jurídico:", value="Excelentíssimo Senhor Doutor Juiz de Direito, vem propor ação de indenização...")
+            if st.button("Classificar"):
+                r = requests.post(f"{API_URL}/analytics/ml/classify-text", json={"text": txt}, headers=headers)
+                if r.status_code == 200:
+                    res = r.json()
+                    st.success(f"Categoria: **{res['predicted_type']}** (`{int(res['confidence']*100)}%`)")
+        with col2:
+            st.subheader("📈 Previsão de Demanda")
+            dash = requests.get(f"{API_URL}/analytics/dashboard", headers=headers)
+            if dash.status_code == 200:
+                prev = dash.json()["previsao_demanda"]
+                st.metric("Novos Processos Estimados (30 dias)", prev["novos_processos_estimados_30d"])
+                st.warning(prev["aviso_metodologico"])
+        st.subheader("🔍 Agrupamento de Processos Semelhantes (K-Means)")
+        cl = requests.get(f"{API_URL}/analytics/ml/clusters", headers=headers)
+        if cl.status_code == 200:
+            st.dataframe(pd.DataFrame(cl.json()), use_container_width=True, hide_index=True)
