@@ -143,7 +143,8 @@ if not st.session_state.token:
     st.stop()
     is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
 dias_restantes = 7
-
+is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
+dias_restantes = 7
 if not is_admin and st.session_state.get("validade_acesso"):
     try:
         validade_dt = datetime.fromisoformat(st.session_state["validade_acesso"].replace("Z", "+00:00"))
