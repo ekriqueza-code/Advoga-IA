@@ -141,8 +141,7 @@ if not st.session_state.token:
                         except Exception as e:
                             st.error(f"Erro ao iniciar teste: {e}")
     st.stop()
-
-is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
+    is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
 dias_restantes = 7
 
 if not is_admin and st.session_state.get("validade_acesso"):
@@ -182,3 +181,136 @@ with st.sidebar:
 
 if menu == "Dashboard Executivo":
     st.title("📊 Dashboard Executivo — Advoga IA")
+    resp = requests.get(f"{API_URL}/analytics/dashboard", headers=auth_headers())
+    if resp.status_code == 200:
+        data = resp.json()
+        kpis = data["kpis"]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Total de Processos", kpis["total_processos"], f"{kpis['processos_ativos']} ativos")
+        c2.metric("Valor Total em Disputa", f"R$ {kpis['valor_total_causas']:,.2f}")
+        c3.metric("Documentos Analisados", kpis["documentos_analisados"])
+        c4.metric("Prazos Próximos (7 dias)", kpis["prazos_proximos_7d"], f"{kpis['aguardando_validacao_humana']} pendentes IA")
+        g1, g2 = st.columns(2)
+        g1.plotly_chart(plot_cases_by_category(data["por_categoria"]), use_container_width=True)
+        g2.plotly_chart(plot_cases_by_status(data["por_status"]), use_container_width=True)
+        st.plotly_chart(plot_monthly_trend(data["evolucao_mensal"]), use_container_width=True)
+    else:
+        st.error(f"Erro ao carregar Dashboard: {resp.status_code}")
+
+elif menu == "Assistente Jurídico IA":
+    st.title("🤖 Assistente Jurídico Interno (Advoga IA)")
+    cases_resp = requests.get(f"{API_URL}/cases/", headers=auth_headers())
+    cases = cases_resp.json() if cases_resp.status_code == 200 else []
+    opts = {"Todos os Documentos e Planilhas": None}
+    for c in cases:
+        opts[f"{c['case_number']} — {c['title']}"] = c["id"]
+
+    col_scope, col_clear = st.columns([4, 1])
+    sel_id = opts[col_scope.selectbox("Escopo da Pesquisa:", list(opts.keys()))]
+    if col_clear.button("🗑️ Limpar Chat", use_container_width=True):
+        st.session_state.chat_history = [st.session_state.chat_history[0]]
+        st.rerun()
+
+    with st.expander("📎 Anexar PDF ou Planilha direto nesta conversa", expanded=False):
+        c_up1, c_up2 = st.columns([3, 1])
+        chat_file = c_up1.file_uploader("Arquivo (PDF, XLSX, XLS, CSV, DOCX, TXT)", type=["pdf", "xlsx", "xls", "csv", "docx", "txt"], key="chat_up")
+        chat_dtype = c_up2.selectbox("Tipo", ["Planilha de Processos", "Petição Inicial", "Contrato", "Sentença"], key="chat_dt")
+        if chat_file and st.button("Enviar e Indexar", key="btn_chat_up"):
+            with st.spinner("Processando arquivo..."):
+                r_up = requests.post(
+                    f"{API_URL}/documents/upload",
+                    files={"file": (chat_file.name, chat_file.getvalue())},
+                    data={"case_id": sel_id or 0, "doc_type": chat_dtype, "is_confidential": "false"},
+                    headers=auth_headers()
+                )
+            if r_up.status_code == 200:
+                res_up = r_up.json()
+                st.session_state.chat_history.append({
+                    "role": "assistant",
+                    "content": f"📎 Arquivo **{res_up['filename']}** indexado ({res_up['chunks_indexed']} trechos). Pode perguntar!",
+                    "sources": []
+                })
+                st.rerun()
+            else:
+                st.error(f"Erro ao anexar: {r_up.text}")
+
+    for msg in st.session_state.chat_history:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            if msg.get("disclaimer"):
+                st.caption(f"⚖️ {msg['disclaimer']}")
+            if msg.get("sources"):
+                with st.expander("📚 Fontes Citadas"):
+                    for s in msg["sources"]:
+                        st.markdown(f"- **{s['filename']}** (Pág./Aba **{s['page_number']}** | Similaridade: `{int(s['similarity_score']*100)}%`)")
+
+    question = st.chat_input("Pergunte sobre os PDFs e planilhas anexados...")
+    if question:
+        st.session_state.chat_history.append({"role": "user", "content": question})
+        with st.spinner("Consultando base vetorial..."):
+            resp_ai = requests.post(f"{API_URL}/ai/ask", json={"question": question, "case_id": sel_id}, headers=auth_headers())
+        if resp_ai.status_code == 200:
+            ans = resp_ai.json()
+            st.session_state.chat_history.append({
+                "role": "assistant",
+                "content": ans["answer"],
+                "disclaimer": ans.get("disclaimer", ""),
+                "sources": ans.get("sources", [])
+            })
+        else:
+            st.session_state.chat_history.append({
+                "role": "assistant",
+                "content": f"⚠️ Erro ao consultar a IA ({resp_ai.status_code})."
+            })
+        st.rerun()
+
+elif menu == "Documentos & Análise IA":
+    st.title("📄 Análise Inteligente de PDF e Planilhas")
+    cases_resp = requests.get(f"{API_URL}/cases/", headers=auth_headers())
+    cases = cases_resp.json() if cases_resp.status_code == 200 else []
+    cmap = {"Análise Direta (Sem vínculo)": 0}
+    for c in cases:
+        cmap[f"{c['case_number']} — {c['title']}"] = c["id"]
+
+    with st.expander("⬆️ Anexar PDF ou Planilha para Análise da IA", expanded=True):
+        c1, c2, c3 = st.columns([2, 1, 1])
+        sel = c1.selectbox("Vincular a (Opcional)", list(cmap.keys()))
+        dtype = c2.selectbox("Tipo de Arquivo", [
+            "Planilha de Processos", "Planilha de Cálculos", "Petição Inicial",
+            "Contestação", "Sentença", "Contrato", "Procuração", "Recurso"
+        ])
+        conf = c3.checkbox("Sigiloso")
+        up = st.file_uploader("Arraste ou selecione seu PDF ou Planilha", type=["pdf", "xlsx", "xls", "csv", "docx", "txt"])
+
+        if up is not None and up.name.lower().endswith((".xlsx", ".xls", ".csv")):
+            try:
+                df_preview = pd.read_csv(up, sep=None, engine="python") if up.name.lower().endswith(".csv") else pd.read_excel(up)
+                up.seek(0)
+                st.caption(f"Pré-visualização da planilha ({len(df_preview)} linhas):")
+                st.dataframe(df_preview.head(10), use_container_width=True, hide_index=True)
+            except Exception as e:
+                st.warning(f"Não foi possível exibir prévia: {e}")
+
+        if st.button("Analisar com IA") and up:
+            with st.spinner("Extraindo dados e gerando relatório executivo..."):
+                r = requests.post(
+                    f"{API_URL}/documents/upload",
+                    files={"file": (up.name, up.getvalue())},
+                    data={"case_id": cmap[sel], "doc_type": dtype, "is_confidential": str(conf).lower()},
+                    headers=auth_headers()
+                )
+            if r.status_code == 200:
+                res = r.json()
+                st.success(f"Arquivo analisado com sucesso: {res['filename']}")
+                formatar_resumo_executivo(res)
+            else:
+                st.error(f"Erro ao processar arquivo: {r.text}")
+
+    st.subheader("📚 Arquivos Analisados")
+    docs_resp = requests.get(f"{API_URL}/documents/", headers=auth_headers())
+    if docs_resp.status_code == 200 and docs_resp.json():
+        df_docs = pd.DataFrame(docs_resp.json())[["id", "filename", "doc_type", "version", "is_confidential", "ai_summary"]]
+        st.dataframe(df_docs, use_container_width=True, hide_index=True)
+
+else:
+    render_extra_pages(menu, auth_headers())
