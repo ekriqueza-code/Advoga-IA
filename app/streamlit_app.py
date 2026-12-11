@@ -1,7 +1,7 @@
 import sys
 import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import requests
 import pandas as pd
 import streamlit as st
@@ -28,7 +28,7 @@ if "token" not in st.session_state:
     st.session_state.token = None
     st.session_state.user_name = ""
     st.session_state.user_role = ""
-    st.session_state.plano = "trial"
+    st.session_state.plano = "anual"
     st.session_state.validade_acesso = None
 
 if "chat_history" not in st.session_state:
@@ -122,16 +122,16 @@ if not st.session_state.token:
                     else:
                         st.success("✅ Solicitação registrada com sucesso! Nossa equipe comercial entrará em contato em breve.")
     st.stop()
-is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
-dias_restantes = 7
+    is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
+dias_restantes = 365
+
 if not is_admin and st.session_state.get("validade_acesso"):
     try:
         validade_dt = datetime.fromisoformat(st.session_state["validade_acesso"].replace("Z", "+00:00"))
         agora_dt = datetime.now(timezone.utc)
         dias_restantes = max(0, (validade_dt - agora_dt).days)
         if agora_dt > validade_dt:
-            st.error("⏳ Seu período de teste gratuito de 7 dias expirou.")
-            st.link_button("💳 Assinar Plano Profissional", "https://wa.me")
+            st.error("⏳ Sua assinatura expirou. Entre em contato com o suporte para renovar seu acesso.")
             if st.button("Sair"):
                 st.session_state.token = None
                 st.rerun()
@@ -146,9 +146,7 @@ with st.sidebar:
     if is_admin:
         st.markdown('<div class="badge-plano">👑 <b>Plano:</b> Administrador Vitalício</div>', unsafe_allow_html=True)
     else:
-        st.markdown(f'<div class="badge-plano">⏳ <b>Teste Grátis:</b> {dias_restantes} dia(s) restante(s)</div>', unsafe_allow_html=True)
-        st.markdown("<br>", unsafe_allow_html=True)
-        st.link_button("🚀 Assinar Plano", "https://wa.me", use_container_width=True)
+        st.markdown(f'<div class="badge-plano">✅ <b>Plano Ativo:</b> {dias_restantes} dia(s) restante(s)</div>', unsafe_allow_html=True)
     st.divider()
     menu = st.radio("Navegação", [
         "Dashboard Executivo", "Assistente Jurídico IA", "Documentos & Análise IA",
