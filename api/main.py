@@ -41,7 +41,7 @@ def on_startup():
                 tenant_id=tenant.id,
                 name="Erick",
                 email=meu_email,
-                password_hash=hash_password("erick123"),
+                password_hash=hash_password("erick$123"),
                 role=UserRole.ADMIN if hasattr(UserRole, "ADMIN") else list(UserRole)[0],
                 is_active=True
             )
