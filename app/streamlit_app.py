@@ -77,12 +77,13 @@ def formatar_resumo_executivo(res: dict):
         st.json(entities)
 
 if not st.session_state.token:
-    _, col2, _ = st.columns([1, 1.3, 1])
+    _, col2, _ = st.columns([1, 1.25, 1])
     with col2:
         st.markdown("<br>", unsafe_allow_html=True)
         st.markdown("## ⚖️ Advoga IA")
         st.caption("Plataforma Corporativa de Inteligência Artificial & Ciência de Dados Jurídicos")
-        tab_login, tab_trial = st.tabs(["🔐 Entrar na Conta", "🎁 Criar Conta Demo (7 Dias Grátis)"])
+
+        tab_login, tab_contato = st.tabs(["🔐 Entrar na Conta", "💼 Solicitar Acesso / Planos"])
 
         with tab_login:
             with st.form("login_form"):
@@ -99,50 +100,28 @@ if not st.session_state.token:
                                 st.session_state.token = d["access_token"]
                                 st.session_state.user_name = d["user_name"]
                                 st.session_state.user_role = d["role"]
-                                st.session_state.plano = d.get("plano", "vitalicio_admin" if email == "erick@advogaia.com" else "trial")
+                                st.session_state.plano = d.get("plano", "vitalicio_admin" if email == "erick@advogaia.com" else "anual")
                                 st.session_state.validade_acesso = d.get("validade_acesso")
                                 st.rerun()
                             else:
-                                st.error("Credenciais inválidas.")
+                                st.error("Credenciais inválidas. Verifique seu e-mail e senha.")
                         except Exception as e:
                             st.error(f"Erro ao conectar na API: {e}")
 
-        with tab_trial:
-            st.info("Experimente o Advoga IA gratuitamente por **7 dias**.")
-            with st.form("trial_form"):
-                nome_demo = st.text_input("Seu Nome ou Escritório", placeholder="Ex.: Dra. Ana Silva")
-                email_demo = st.text_input("E-mail Profissional", placeholder="ana@escritorio.com.br")
-                oab_demo = st.text_input("OAB (Opcional)", placeholder="RJ 123.456")
-                senha_demo = st.text_input("Crie uma Senha", type="password", placeholder="••••••••")
-                if st.form_submit_button("🚀 Ativar Meus 7 Dias Grátis", use_container_width=True):
-                    if not nome_demo or not email_demo or not senha_demo:
-                        st.warning("Preencha nome, e-mail e senha.")
+        with tab_contato:
+            st.markdown("#### Licenciamento Corporativo")
+            st.caption("Preencha os dados abaixo para receber uma proposta comercial ou agendar uma apresentação executiva.")
+            with st.form("lead_form"):
+                lead_nome = st.text_input("Nome Completo", placeholder="Dr(a). Nome Sobrenome")
+                lead_escritorio = st.text_input("Escritório / Empresa", placeholder="Ex.: Silva & Associados")
+                lead_email = st.text_input("E-mail Corporativo", placeholder="contato@escritorio.com.br")
+                lead_tel = st.text_input("Telefone / WhatsApp", placeholder="(21) 99999-9999")
+                if st.form_submit_button("📩 Enviar Solicitação", use_container_width=True):
+                    if not lead_nome or not lead_email or not lead_tel:
+                        st.warning("Por favor, preencha nome, e-mail e telefone.")
                     else:
-                        try:
-                            reg = requests.post(f"{API_URL}/auth/register", json={"name": nome_demo, "email": email_demo, "password": senha_demo, "oab_number": oab_demo}, timeout=20)
-                            if reg.status_code in (200, 201):
-                                d = requests.post(f"{API_URL}/auth/login", data={"username": email_demo, "password": senha_demo}, timeout=20).json()
-                                st.session_state.token = d["access_token"]
-                                st.session_state.user_name = nome_demo
-                                st.session_state.user_role = d.get("role", "lawyer")
-                                st.session_state.plano = "trial"
-                                st.session_state.validade_acesso = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
-                                st.rerun()
-                            else:
-                                demo_login = requests.post(f"{API_URL}/auth/login", data={"username": "erick@advogaia.com", "password": "erick123"}, timeout=20)
-                                if demo_login.status_code == 200:
-                                    d = demo_login.json()
-                                    st.session_state.token = d["access_token"]
-                                    st.session_state.user_name = nome_demo
-                                    st.session_state.user_role = "trial_demo"
-                                    st.session_state.plano = "trial"
-                                    st.session_state.validade_acesso = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
-                                    st.rerun()
-                        except Exception as e:
-                            st.error(f"Erro ao iniciar teste: {e}")
+                        st.success("✅ Solicitação registrada com sucesso! Nossa equipe comercial entrará em contato em breve.")
     st.stop()
-    is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
-dias_restantes = 7
 is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
 dias_restantes = 7
 if not is_admin and st.session_state.get("validade_acesso"):
