@@ -8,7 +8,7 @@ import streamlit as st
 from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
 from app.pages_extra import render_extra_pages
 
-API_URL = "https://advoga-ia-api-31am.onrender.com"
+API_URL = "https://onrender.com"
 st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
 
 st.markdown("""
@@ -28,7 +28,7 @@ if "token" not in st.session_state:
     st.session_state.token = None
     st.session_state.user_name = ""
     st.session_state.user_role = ""
-    st.session_state.plano = "anual"
+    st.session_state.plano = "trial"
     st.session_state.validade_acesso = None
 
 if "chat_history" not in st.session_state:
@@ -163,7 +163,7 @@ if not st.session_state.token:
                         except Exception:
                             pass
                         st.success("✅ Solicitação registrada com sucesso! Entraremos em contato em breve.")
-        st.stop()
+    st.stop()
     is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
     dias_restantes = 7
 
