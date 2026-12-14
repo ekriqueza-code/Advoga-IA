@@ -163,9 +163,9 @@ if not st.session_state.token:
                         except Exception:
                             pass
                         st.success("✅ Solicitação registrada com sucesso! Entraremos em contato em breve.")
-    st.stop()
+        st.stop()
     is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
-dias_restantes = 7
+    dias_restantes = 7
 
 if not is_admin and st.session_state.get("validade_acesso"):
     try:
