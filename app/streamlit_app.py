@@ -1,13 +1,14 @@
 import sys
 import os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import requests
 import pandas as pd
 import streamlit as st
 from dashboards.charts import plot_cases_by_category, plot_cases_by_status, plot_monthly_trend
 from app.pages_extra import render_extra_pages
-API_URL = "https://advoga-ia-api-31am.onrender.com"
+
+API_URL = "https://onrender.com"
 st.set_page_config(page_title="Advoga IA", page_icon="⚖️", layout="wide")
 
 st.markdown("""
@@ -76,13 +77,17 @@ def formatar_resumo_executivo(res: dict):
         st.json(entities)
 
 if not st.session_state.token:
-    _, col2, _ = st.columns([1, 1.25, 1])
+    _, col2, _ = st.columns([1, 1.35, 1])
     with col2:
         st.markdown("<br>", unsafe_allow_html=True)
         st.markdown("## ⚖️ Advoga IA")
         st.caption("Plataforma Corporativa de Inteligência Artificial & Ciência de Dados Jurídicos")
 
-        tab_login, tab_contato = st.tabs(["🔐 Entrar na Conta", "💼 Solicitar Acesso / Planos"])
+        tab_login, tab_trial, tab_contato = st.tabs([
+            "🔐 Entrar na Conta",
+            "🎁 Testar Grátis (7 Dias)",
+            "💼 Solicitar Acesso / Planos"
+        ])
 
         with tab_login:
             with st.form("login_form"):
@@ -107,9 +112,39 @@ if not st.session_state.token:
                         except Exception as e:
                             st.error(f"Erro ao conectar na API: {e}")
 
+        with tab_trial:
+            st.info("Experimente o sistema gratuitamente por **7 dias** em um ambiente exclusivo.")
+            with st.form("trial_form"):
+                nome_demo = st.text_input("Seu Nome ou Escritório", placeholder="Ex.: Dra. Ana Silva")
+                email_demo = st.text_input("E-mail Profissional", placeholder="ana@escritorio.com.br")
+                oab_demo = st.text_input("OAB (Opcional)", placeholder="RJ 123.456")
+                senha_demo = st.text_input("Crie uma Senha", type="password", placeholder="••••••••")
+                if st.form_submit_button("🚀 Ativar Meus 7 Dias Grátis", use_container_width=True):
+                    if not nome_demo or not email_demo or not senha_demo:
+                        st.warning("Preencha nome, e-mail e senha.")
+                    else:
+                        try:
+                            reg = requests.post(
+                                f"{API_URL}/auth/register",
+                                json={"name": nome_demo, "email": email_demo, "password": senha_demo, "oab_number": oab_demo},
+                                timeout=20
+                            )
+                            if reg.status_code in (200, 201):
+                                d = requests.post(f"{API_URL}/auth/login", data={"username": email_demo, "password": senha_demo}, timeout=20).json()
+                                st.session_state.token = d["access_token"]
+                                st.session_state.user_name = nome_demo
+                                st.session_state.user_role = d.get("role", "advogado")
+                                st.session_state.plano = "trial"
+                                st.session_state.validade_acesso = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+                                st.rerun()
+                            else:
+                                st.error(reg.json().get("detail", "Não foi possível criar a conta."))
+                        except Exception as e:
+                            st.error(f"Erro ao iniciar teste: {e}")
+
         with tab_contato:
             st.markdown("#### Licenciamento Corporativo")
-            st.caption("Preencha os dados abaixo para receber uma proposta comercial ou agendar uma apresentação executiva.")
+            st.caption("Preencha os dados abaixo para receber uma proposta comercial.")
             with st.form("lead_form"):
                 lead_nome = st.text_input("Nome Completo", placeholder="Dr(a). Nome Sobrenome")
                 lead_escritorio = st.text_input("Escritório / Empresa", placeholder="Ex.: Silva & Associados")
@@ -119,10 +154,18 @@ if not st.session_state.token:
                     if not lead_nome or not lead_email or not lead_tel:
                         st.warning("Por favor, preencha nome, e-mail e telefone.")
                     else:
-                        st.success("✅ Solicitação registrada com sucesso! Nossa equipe comercial entrará em contato em breve.")
+                        try:
+                            requests.post(
+                                f"{API_URL}/auth/leads",
+                                json={"nome": lead_nome, "escritorio": lead_escritorio, "email": lead_email, "telefone": lead_tel},
+                                timeout=15
+                            )
+                        except Exception:
+                            pass
+                        st.success("✅ Solicitação registrada com sucesso! Entraremos em contato em breve.")
     st.stop()
     is_admin = (st.session_state.user_role == "admin" or st.session_state.plano == "vitalicio_admin")
-dias_restantes = 365
+dias_restantes = 7
 
 if not is_admin and st.session_state.get("validade_acesso"):
     try:
@@ -130,7 +173,7 @@ if not is_admin and st.session_state.get("validade_acesso"):
         agora_dt = datetime.now(timezone.utc)
         dias_restantes = max(0, (validade_dt - agora_dt).days)
         if agora_dt > validade_dt:
-            st.error("⏳ Sua assinatura expirou. Entre em contato com o suporte para renovar seu acesso.")
+            st.error("⏳ Sua assinatura ou período de teste expirou. Entre em contato para renovar seu acesso.")
             if st.button("Sair"):
                 st.session_state.token = None
                 st.rerun()
@@ -144,6 +187,8 @@ with st.sidebar:
     st.markdown(f"**Perfil:** `{st.session_state.user_role}`")
     if is_admin:
         st.markdown('<div class="badge-plano">👑 <b>Plano:</b> Administrador Vitalício</div>', unsafe_allow_html=True)
+    elif st.session_state.plano == "trial":
+        st.markdown(f'<div class="badge-plano">⏳ <b>Teste Grátis:</b> {dias_restantes} dia(s) restante(s)</div>', unsafe_allow_html=True)
     else:
         st.markdown(f'<div class="badge-plano">✅ <b>Plano Ativo:</b> {dias_restantes} dia(s) restante(s)</div>', unsafe_allow_html=True)
     st.divider()
